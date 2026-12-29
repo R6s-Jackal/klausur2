@@ -1073,6 +1073,8 @@
       updatedAt: '',
       // answers[qid] = { userAnswer: ..., isCorrect: boolean }
       answers: {},
+      // Independent fresh answers for random100 mode (cleared on every entry or shuffle)
+      random100Answers: {},
       // draft selections for multi-choice or fill before submit
       draftMulti: {},
       draftFill: {}
@@ -1128,8 +1130,13 @@
       }
     }
 
+    function getActiveAnswers() {
+      return state.category === 'random100' ? state.random100Answers : state.answers;
+    }
+
     function recordAnswer(qid, userAnswer, isCorrect) {
-      state.answers[qid] = {
+      const bucket = getActiveAnswers();
+      bucket[qid] = {
         userAnswer: userAnswer,
         isCorrect: isCorrect
       };
@@ -1159,6 +1166,9 @@
         hasAllTypes = types.has('choice') && types.has('judge') && types.has('fill');
       }
       state.random100Ids = picked.map(q => q.id);
+      state.random100Answers = {};
+      state.draftMulti = {};
+      state.draftFill = {};
       saveState();
     }
 
@@ -1273,8 +1283,9 @@
       let done = 0;
       let correct = 0;
       let wrong = 0;
+      const activeAns = getActiveAnswers();
       list.forEach(q => {
-        const rec = state.answers[q.id];
+        const rec = activeAns[q.id];
         if (rec) {
           done++;
           if (rec.isCorrect) correct++;
@@ -1340,7 +1351,7 @@
 
       const qid = state.orderIds[state.currentIndex];
       const q = getQuestionById(qid);
-      const rec = state.answers[q.id];
+      const rec = getActiveAnswers()[q.id];
       const isStudy = state.mode === 'study';
 
       document.getElementById('sheetPos').textContent = `${state.currentIndex + 1}/${total}`;
@@ -1492,7 +1503,7 @@
       if (q.type === 'choice') {
         document.querySelectorAll('#questionCard .opt-btn').forEach(btn => {
           btn.addEventListener('click', () => {
-            if (state.mode === 'study' || state.answers[q.id]) return;
+            if (state.mode === 'study' || getActiveAnswers()[q.id]) return;
             const label = btn.dataset.opt;
             if (q.subtype === 'single') {
               recordAnswer(q.id, label, label === q.answer);
@@ -1529,7 +1540,7 @@
       } else if (q.type === 'judge') {
         document.querySelectorAll('#questionCard .judge-btn').forEach(btn => {
           btn.addEventListener('click', () => {
-            if (state.mode === 'study' || state.answers[q.id]) return;
+            if (state.mode === 'study' || getActiveAnswers()[q.id]) return;
             const val = btn.dataset.judge;
             recordAnswer(q.id, val, val === q.answer);
             render();
@@ -1572,7 +1583,7 @@
       const redoBtn = document.getElementById('btnRedoOne');
       if (redoBtn) {
         redoBtn.addEventListener('click', () => {
-          delete state.answers[q.id];
+          delete getActiveAnswers()[q.id];
           delete state.draftMulti[q.id];
           delete state.draftFill[q.id];
           saveState();
@@ -1589,8 +1600,9 @@
       document.getElementById('sheetModalTitle').textContent = `${catNames[state.category]} 答题卡 (${total}题)`;
 
       let html = '';
+      const activeAns = getActiveAnswers();
       state.orderIds.forEach((qid, idx) => {
-        const rec = state.answers[qid];
+        const rec = activeAns[qid];
         let cls = 'grid-cell';
         if (idx === state.currentIndex) cls += ' current';
         if (rec) cls += rec.isCorrect ? ' ok' : ' err';
@@ -1626,6 +1638,12 @@
     document.querySelectorAll('.cat-tab').forEach(tab => {
       tab.addEventListener('click', () => {
         state.category = tab.dataset.cat;
+        if (state.category === 'random100') {
+          state.random100Answers = {};
+          state.draftMulti = {};
+          state.draftFill = {};
+          generateRandom100();
+        }
         rebuildOrder(true);
         saveState();
         render();
@@ -1690,6 +1708,7 @@
     });
     document.getElementById('btnConfirmReset').addEventListener('click', () => {
       state.answers = {};
+      state.random100Answers = {};
       state.draftMulti = {};
       state.draftFill = {};
       state.random100Ids = [];
